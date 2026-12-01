@@ -38,6 +38,7 @@ class VidaaDevice(PollingDevice):
         self._device_config = device_config
         self._tv: AsyncVidaaTV | None = None
         self._connect_lock: asyncio.Lock = asyncio.Lock()
+        self._lifecycle_lock: asyncio.Lock = asyncio.Lock()
 
         self._state: str = "UNAVAILABLE"
         self._tv_on: bool = False
@@ -132,6 +133,10 @@ class VidaaDevice(PollingDevice):
     @property
     def source_list(self) -> list[str]:
         return self.input_source_names + self.app_names
+
+    async def connect(self) -> bool:
+        async with self._lifecycle_lock:
+            return await super().connect()
 
     async def establish_connection(self) -> AsyncVidaaTV:
         _LOG.info("[%s] Establishing connection", self.log_id)
@@ -283,17 +288,18 @@ class VidaaDevice(PollingDevice):
             _LOG.debug("[%s] App list query failed: %s", self.log_id, err)
 
     async def disconnect(self) -> None:
-        async with self._connect_lock:
-            if self._tv:
-                try:
-                    await self._tv.async_disconnect()
-                except Exception as err:
-                    _LOG.debug("[%s] Disconnect error: %s", self.log_id, err)
-                self._tv = None
-        self._tv_on = False
-        self._device_info_fetched = False
-        self._state = "UNAVAILABLE"
-        await super().disconnect()
+        async with self._lifecycle_lock:
+            async with self._connect_lock:
+                if self._tv:
+                    try:
+                        await self._tv.async_disconnect()
+                    except Exception as err:
+                        _LOG.debug("[%s] Disconnect error: %s", self.log_id, err)
+                    self._tv = None
+            self._tv_on = False
+            self._device_info_fetched = False
+            self._state = "UNAVAILABLE"
+            await super().disconnect()
 
     async def power_on(self) -> bool:
         _LOG.info("[%s] Power on", self.log_id)

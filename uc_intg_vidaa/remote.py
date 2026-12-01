@@ -7,6 +7,7 @@ VIDAA TV remote entity.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, TYPE_CHECKING
 
@@ -151,6 +152,18 @@ class VidaaRemote(RemoteEntity):
             if cmd_id == remote.Commands.TOGGLE:
                 ok = await self._device.power_toggle()
                 return StatusCodes.OK if ok else StatusCodes.SERVER_ERROR
+
+            if cmd_id == remote.Commands.SEND_CMD_SEQUENCE:
+                sequence = (params or {}).get("sequence", [])
+                commands = sequence.split(",") if isinstance(sequence, str) else list(sequence or [])
+                delay = int((params or {}).get("delay", 0) or 0) / 1000
+                for index, command in enumerate(commands):
+                    status = await self._dispatch(str(command).strip())
+                    if status != StatusCodes.OK:
+                        return status
+                    if delay and index < len(commands) - 1:
+                        await asyncio.sleep(delay)
+                return StatusCodes.OK
 
             if cmd_id != remote.Commands.SEND_CMD:
                 return StatusCodes.NOT_IMPLEMENTED
